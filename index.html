@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Aria</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-family: 'Helvetica Neue', sans-serif;
+    transition: background 0.3s;
+  }
+  body.theme-light { background: #fff; }
+  @keyframes flash-red {
+    0%,100% { background: #1a0000; }
+    50%      { background: #4a0000; }
+  }
+  body.securite { animation: flash-red 0.8s ease-in-out infinite; }
+  canvas { display: block; touch-action: none; }
+  .status {
+    position: absolute;
+    bottom: 60px;
+    font-size: 0.7rem;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.35);
+    transition: color 0.6s;
+    pointer-events: none;
+  }
+  body.theme-light .status { color: rgba(0,0,0,0.3); }
+  body.active .status { color: rgba(255,255,255,0.75); }
+  body.theme-light.active .status { color: rgba(0,0,0,0.65); }
+  body.securite .status { color: rgba(255,100,100,0.9); letter-spacing: 0.4em; }
+  .hint {
+    position: absolute;
+    top: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.6rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.2);
+    text-align: center;
+    line-height: 1.9;
+    white-space: nowrap;
+  }
+  body.theme-light .hint { color: rgba(0,0,0,0.2); }
+  .theme-btn {
+    position: absolute;
+    bottom: 30px;
+    right: 30px;
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.35);
+    font-size: 0.6rem;
+    letter-spacing: 0.18em;
+    padding: 7px 14px;
+    border-radius: 20px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.3s;
+  }
+  body.theme-light .theme-btn { border-color:rgba(0,0,0,0.2); color:rgba(0,0,0,0.4); }
+  .theme-btn:hover { opacity: 0.8; }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<div class="status" id="status">en veille</div>
+<div class="hint">Appuie sur l'étoile · ou dis <b style="opacity:.6">Aria</b></div>
+<button class="theme-btn" onclick="toggleTheme()">&#9728; / &#9790;</button>
+
+<script>
+const WAKE_WORD  = "aria";
+const SLEEP_WORD = "arrete";
+const IDLE_MS    = 12000;
+
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+let W, H, cx, cy;
+
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cx = W/2; cy = H/2;
+}
+resize();
+window.addEventListener('resize', resize);
+
+let theme = 'dark';
+function toggleTheme() {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  document.body.classList.toggle('theme-light', theme === 'light');
+}
+function col(alpha) {
+  alpha = alpha === undefined ? 1 : alpha;
+  return theme === 'dark' ? 'rgba(255,255,255,' + alpha + ')' : 'rgba(0,0,0,' + alpha + ')';
+}
+
+let active = false;
+let activeProg = 0;
+let idleTimer = null;
+let securite = false;
+let secuTime = 0;
+
+function parler(texte) {
+  if (!window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  var msg = new SpeechSynthesisUtterance(texte);
+  msg.lang   = 'fr-FR';
+  msg.pitch  = 1.1;
+  msg.rate   = 0.95;
+  msg.volume = 1;
+  window.speechSynthesis.speak(msg);
+}
+
+function activate() {
+  active = true;
+  document.body.classList.add('active');
+  document.getElementById('status').textContent = 'en ecoute';
+  parler('Bonjour, je vous ecoute.');
+  resetIdle();
+}
+function deactivate() {
+  active = false;
+  securite = false;
+  document.body.classList.remove('active');
+  document.body.classList.remove('securite');
+  document.getElementById('status').textContent = 'en veille';
+  parler('A bientot.');
+  clearTimeout(idleTimer);
+}
+function resetIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(deactivate, IDLE_MS);
+}
+
+function activerSecurite() {
+  securite = true;
+  document.body.classList.add('securite');
+  document.getElementById('status').textContent = 'SECURITE ACTIVEE';
+  parler('Protocole de securite active. Dites Aria desactive toi pour annuler.');
+}
+function desactiverSecurite() {
+  securite = false;
+  document.body.classList.remove('securite');
+  document.getElementById('status').textContent = 'en ecoute';
+  parler('Mode securite desactive.');
+}
+
+canvas.addEventListener('click', function() { active ? deactivate() : activate(); });
+canvas.addEventListener('touchend', function(e) { e.preventDefault(); active ? deactivate() : activate(); });
+
+// ── Étoile principale ──
+function drawStar4(x, y, size, alpha) {
+  var tipV  = size * 3.0;
+  var tipH  = size * 0.95;
+  var round = size * 0.38;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(0, -tipV);
+  ctx.bezierCurveTo( round, -round,  tipH-round, -round,  tipH, 0);
+  ctx.bezierCurveTo( tipH-round,  round,  round,  round,  0,  tipV);
+  ctx.bezierCurveTo(-round,  round, -tipH+round,  round, -tipH, 0);
+  ctx.bezierCurveTo(-tipH+round, -round, -round, -round,  0, -tipV);
+  ctx.closePath();
+  ctx.fillStyle = col(alpha);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ── Petites étoiles ──
+var ORBITERS = [
+  {orbitA:155, orbitB:62,  angle:0,           speed:0.78,  tilt:-28, size:11, trailLen:90, trail:[]},
+  {orbitA:120, orbitB:48,  angle:Math.PI*0.7, speed:-1.05, tilt:18,  size:8,  trailLen:75, trail:[]},
+  {orbitA:185, orbitB:75,  angle:Math.PI*1.4, speed:0.55,  tilt:52,  size:6,  trailLen:65, trail:[]},
+];
+
+function orbitPos(o, angle) {
+  var r  = o.tilt * Math.PI / 180;
+  var lx = o.orbitA * Math.cos(angle);
+  var ly = o.orbitB * Math.sin(angle);
+  return {
+    x: cx + lx * Math.cos(r) - ly * Math.sin(r),
+    y: cy + lx * Math.sin(r) + ly * Math.cos(r)
+  };
+}
+
+function drawMiniStar(x, y, size, alpha) {
+  var tipV  = size * 2.1;
+  var tipH  = size * 0.75;
+  var round = size * 0.28;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(0, -tipV);
+  ctx.bezierCurveTo( round, -round,  tipH-round, -round,  tipH, 0);
+  ctx.bezierCurveTo( tipH-round,  round,  round,  round,  0,  tipV);
+  ctx.bezierCurveTo(-round,  round, -tipH+round,  round, -tipH, 0);
+  ctx.bezierCurveTo(-tipH+round, -round, -round, -round,  0, -tipV);
+  ctx.closePath();
+  ctx.fillStyle = col(alpha);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ── Boucle animation ──
+var lastTime = 0;
+function draw(ts) {
+  requestAnimationFrame(draw);
+  var dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  if (securite) secuTime += dt;
+
+  var target = active ? 1 : 0;
+  activeProg += (target - activeProg) * (1 - Math.pow(0.012, dt));
+
+  ctx.clearRect(0, 0, W, H);
+
+  var baseSize  = Math.min(W, H) * 0.072;
+  var starSize  = securite ? baseSize * 1.35 : baseSize * (1 + activeProg * 0.22);
+  var starAlpha = securite ? 1 : (0.22 + activeProg * 0.78);
+
+  // Lueur
+  if (activeProg > 0.05 || securite) {
+    var glowR = starSize * 3.5;
+    var glowAlpha = securite ? 0.18 : (0.10 * activeProg);
+    var glowColor = securite ? 'rgba(255,60,60,' + glowAlpha + ')' : col(glowAlpha);
+    var grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
+    grd.addColorStop(0, glowColor);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grd;
+    ctx.fillRect(cx - glowR, cy - glowR, glowR*2, glowR*2);
+  }
+
+  drawStar4(cx, cy, starSize, starAlpha);
+
+  // Orbiteurs
+  if (activeProg > 0.01 || securite) {
+    for (var i = 0; i < ORBITERS.length; i++) {
+      var o = ORBITERS[i];
+      o.angle += o.speed * dt * (securite ? 1 : activeProg);
+      var pos = orbitPos(o, o.angle);
+
+      if (securite) {
+        // Convulsion : secousses rapides sur place
+        var shakeX = 20 * Math.sin(secuTime * 45 + o.tilt);
+        var shakeY = 16 * Math.cos(secuTime * 60 + o.orbitA * 0.1);
+        var sx = pos.x + shakeX;
+        var sy = pos.y + shakeY;
+
+        // Éclairs
+        for (var e = 0; e < 4; e++) {
+          var ex = sx + (Math.random() - 0.5) * 40;
+          var ey = sy + (Math.random() - 0.5) * 40;
+          var mid1x = sx + (Math.random() - 0.5) * 20;
+          var mid1y = sy + (Math.random() - 0.5) * 20;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(mid1x, mid1y);
+          ctx.lineTo(ex, ey);
+          ctx.strokeStyle = 'rgba(255,255,255,' + (Math.random() * 0.9) + ')';
+          ctx.lineWidth = Math.random() * 2.5;
+          ctx.stroke();
+        }
+
+        drawMiniStar(sx, sy, o.size * 1.5, 1);
+
+      } else {
+        // Mode normal avec traînée
+        o.trail.push({x: pos.x, y: pos.y});
+        var maxTrail = Math.floor(o.trailLen * activeProg) + 2;
+        if (o.trail.length > maxTrail) o.trail.shift();
+
+        for (var t = 0; t < o.trail.length - 1; t++) {
+          var frac = t / o.trail.length;
+          var p0 = o.trail[t];
+          var p1 = o.trail[t+1];
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.strokeStyle = col(frac * frac * 0.85 * activeProg);
+          ctx.lineWidth   = o.size * 0.42 * frac;
+          ctx.lineCap     = 'round';
+          ctx.stroke();
+        }
+        drawMiniStar(pos.x, pos.y, o.size * activeProg, activeProg);
+      }
+    }
+  } else {
+    for (var i = 0; i < ORBITERS.length; i++) { ORBITERS[i].trail = []; }
+  }
+}
+requestAnimationFrame(draw);
+
+// ── Reconnaissance vocale ──
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  var rec = null, listening = false;
+  function startRec() {
+    if (listening) return;
+    rec = new SR();
+    rec.lang = 'fr-FR';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onstart = function() { listening = true; };
+    rec.onresult = function(e) {
+      var t = Array.from(e.results).map(function(r){ return r[0].transcript; }).join(' ').toLowerCase();
+      if (!active && t.includes(WAKE_WORD)) {
+        activate();
+      } else if (active && t.includes('desactive') && t.includes('toi')) {
+        desactiverSecurite();
+      } else if (active && (t.includes('securite') || t.includes('sécurité'))) {
+        activerSecurite();
+      } else if (active && (t.includes(SLEEP_WORD) || t.includes('arrête') || t.includes('stop'))) {
+        deactivate();
+      } else if (active) {
+        resetIdle();
+      }
+    };
+    rec.onerror = function(err) { listening = false; if (err.error !== 'aborted') setTimeout(startRec, 1500); };
+    rec.onend   = function() { listening = false; setTimeout(startRec, 300); };
+    rec.start();
+  }
+  startRec();
+}
+</script>
+</body>
+</html>
